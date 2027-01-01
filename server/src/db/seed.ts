@@ -1,17 +1,13 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.js';
 import { createDatabase } from './database.js';
 import { MonitorRepository } from './repository.js';
 
-function main(): void {
-  const config = loadConfig();
-  const db = createDatabase(config.dbPath);
-  const repo = new MonitorRepository(db);
-
+export function seedDemoData(repo: MonitorRepository): number {
   const existing = repo.listMonitors();
   if (existing.length > 0) {
-    console.log(`Database already has ${existing.length} monitor(s); skipping seed.`);
-    db.close();
-    return;
+    return 0;
   }
 
   const now = Date.now();
@@ -43,11 +39,10 @@ function main(): void {
     failureThreshold: 2,
   });
 
-  // Seed realistic historical check points so percentile and uptime metrics are populated immediately.
   const samples: Array<{ monitorId: string; latencies: number[]; failAtIndex?: number }> = [
     {
       monitorId: authMonitor.id,
-      latencies: [92, 105, 118, 99, 140, 112, 128, 104, 165, 110, 121, 95, 134, 108, 220],
+      latencies: [92, 105, 118, 99, 140, 112, 128, 104, 165, 110, 121, 95, 134, 108, 142],
     },
     {
       monitorId: gatewayMonitor.id,
@@ -88,8 +83,19 @@ function main(): void {
   );
   repo.resolveIncident(incident.id, incidentEnd);
 
-  console.log(`Seeded ${repo.listMonitors().length} monitors into ${config.dbPath}`);
-  db.close();
+  return 3;
 }
 
-main();
+const currentFile = fileURLToPath(import.meta.url);
+if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
+  const config = loadConfig();
+  const db = createDatabase(config.dbPath);
+  const repo = new MonitorRepository(db);
+  const count = seedDemoData(repo);
+  if (count === 0) {
+    console.log(`Database already has ${repo.listMonitors().length} monitor(s); skipping seed.`);
+  } else {
+    console.log(`Seeded ${count} monitors into ${config.dbPath}`);
+  }
+  db.close();
+}

@@ -1,88 +1,86 @@
-# DevPulse — API Uptime, p95 Latency & Webhook Alert Monitor
+# DevPulse
 
-A lightweight, self-hosted API health monitoring engine built with **Node.js (v24 built-in `node:sqlite`)**, **TypeScript**, and **Express 5**, featuring automated background polling, latency percentile analytics (`p50` / `p95` / `p99`), anti-blip incident detection, Slack/Discord/JSON webhook alerts, and real-time **Server-Sent Events (SSE)**.
+A local API uptime, latency, and webhook alerting tool built with React, TypeScript, Express, and SQLite.
 
-> **Build Roadmap**
-> - **Day 1 (Implemented):** SQLite WAL persistence, concurrency-bounded poller worker, percentile metrics engine, incident state machine, webhook alert dispatcher, REST + SSE API, and end-to-end integration tests.
-> - **Day 2 (Next):** Interactive React + Vite + TypeScript + Tailwind monitoring dashboard (`client/`) with live SSE updates, latency charts, incident timeline, and webhook tester.
+I built this to track response times and downtime across my backend APIs without relying on paid external monitoring tools.
 
----
+## What it does
 
-## Architecture
+- Polls HTTP/HTTPS endpoints (`GET`, `HEAD`, `POST`) on configurable intervals with request timeouts and custom headers
+- Calculates `p50`, `p95`, `p99`, average latency, and uptime percentage per endpoint
+- Marks endpoints as `DEGRADED` when response time crosses a threshold, and opens incidents only after consecutive failures (`failureThreshold`)
+- Automatically resolves open incidents when an endpoint recovers and records downtime duration
+- Dispatches JSON webhook alerts (works with Discord, Slack, or custom webhook endpoints) and logs delivery status
+- Streams check results, incidents, and webhook events to the dashboard over Server-Sent Events (`/api/stream`)
 
-```mermaid
-flowchart LR
-    Worker["Background Poller Worker\n(concurrency-bounded)"] --> Checker["HTTP Checker\n(AbortController timeout)"]
-    Checker --> Repo["SQLite Store (WAL)\nmonitors, check_results, incidents, alert_deliveries"]
-    Worker --> State["Incident State Machine\n(failureThreshold & recovery)"]
-    State --> Alerts["Webhook Alert Dispatcher\n(Slack / Discord / JSON)"]
-    Worker --> Bus["Typed PulseEventBus"]
-    Bus --> SSE["SSE Stream\nGET /api/stream"]
-    Repo --> API["Express 5 REST API\n+ Zod Validation + Metrics"]
-```
+## Tech stack
 
-## Key Engineering Highlights
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS
+- **Backend:** Node.js 24 (`node:sqlite` in WAL mode), Express 5, Zod
+- **Tests:** Node built-in test runner (`node:test`) with local mock HTTP and webhook servers
 
-- **Zero-Native-Build SQLite (`node:sqlite`)**: Uses Node 24's built-in `DatabaseSync` with `WAL` journal mode, foreign-key cascades, and composite time-series indexes — no C++ toolchain required on Windows/Linux/macOS.
-- **Anti-Blip Incident State Machine**: Only opens an incident and dispatches alerts after `failureThreshold` consecutive failures, then automatically resolves the incident and computes `durationMs` when the endpoint recovers.
-- **Latency Distribution Metrics**: Computes linear-interpolated `p50`, `p95`, and `p99` latencies, min/max/avg, and uptime percentage per monitor and across the dashboard summary.
-- **Defense-in-Depth URL Validation**: Enforces `http:`/`https:` schemes via Zod + URL validator, with an optional `BLOCK_PRIVATE_IPS=true` SSRF guard blocking loopback, RFC 1918, and cloud metadata (`169.254.169.254`) ranges.
-- **Real-Time SSE Feed**: Streams `check.completed`, `incident.opened`, `incident.resolved`, `alert.delivered`, and monitor lifecycle events over `/api/stream`.
+## Running locally
 
----
-
-## Quickstart
-
-### Prerequisites
-- **Node.js >= 24.0.0** (uses built-in `node:sqlite`)
-
-### Install & Run
+Requires **Node.js 24+** (uses built-in `node:sqlite`, so no native build tools are needed).
 
 ```bash
-npm --prefix server install
-npm run seed         # Optional: populate sample monitors & historical checks
-npm run dev          # Starts API + background worker on http://localhost:4000
+git clone https://github.com/Sadik47x/devpulse.git
+cd devpulse
+npm run install:all
+npm run dev
 ```
 
-### Verify Typecheck, Build & Tests
+- Dashboard: `http://localhost:5173`
+- API server: `http://localhost:4000`
+
+You can click **Load Sample Endpoints** on the empty dashboard, or seed sample data from the terminal:
+
+```bash
+npm run seed
+```
+
+### Production build
+
+```bash
+npm run build
+npm start
+```
+
+When `client/dist` is built, the Express server serves both the API and the React frontend on port `4000`.
+
+### Checks and tests
 
 ```bash
 npm run typecheck
-npm run build
 npm test
 ```
 
----
+## API routes
 
-## API Reference
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Server health check |
+| `GET` | `/api/summary` | Overall monitor counts, uptime %, avg p95 latency |
+| `GET` | `/api/monitors` | List monitors with metrics and recent checks |
+| `POST` | `/api/monitors` | Create a monitor |
+| `GET` | `/api/monitors/:id` | Monitor details, metrics, checks, incidents, alerts |
+| `PATCH` | `/api/monitors/:id` | Update or pause/resume a monitor |
+| `DELETE` | `/api/monitors/:id` | Delete a monitor |
+| `POST` | `/api/monitors/:id/check` | Run an immediate check |
+| `POST` | `/api/monitors/:id/test-alert` | Send a test webhook payload |
+| `GET` | `/api/incidents` | List open and resolved incidents |
+| `GET` | `/api/alerts` | List webhook delivery logs |
+| `GET` | `/api/stream` | SSE stream for live dashboard updates |
+| `POST` | `/api/demo/seed` | Seed sample monitors if database is empty |
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/health` | Service health check and uptime |
-| `GET` | `/api/summary` | Aggregate monitor status counts, overall uptime %, avg p95 latency |
-| `GET` | `/api/monitors` | List all monitors with computed metrics and recent 20 checks |
-| `POST` | `/api/monitors` | Create a new monitor (Zod-validated) |
-| `GET` | `/api/monitors/:id` | Detailed monitor view with metrics, checks, incidents, and alerts |
-| `PATCH` | `/api/monitors/:id` | Update monitor configuration or toggle `enabled` |
-| `DELETE` | `/api/monitors/:id` | Delete monitor and cascade related records |
-| `POST` | `/api/monitors/:id/check` | Trigger an immediate on-demand health check |
-| `POST` | `/api/monitors/:id/test-alert` | Send a test JSON payload to the configured `webhookUrl` |
-| `GET` | `/api/monitors/:id/checks` | Fetch check history (`?limit=100`) |
-| `GET` | `/api/monitors/:id/metrics` | Compute uptime & latency percentiles (`?limit=200`) |
-| `GET` | `/api/incidents` | List incidents (`?status=OPEN\|RESOLVED&monitorId=...`) |
-| `GET` | `/api/alerts` | List webhook alert delivery logs (`?monitorId=...`) |
-| `GET` | `/api/stream` | Server-Sent Events stream of live monitor and incident events |
+## Environment variables
 
----
-
-## Environment Variables
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `PORT` | `4000` | HTTP server port |
-| `DB_PATH` | `./data/devpulse.db` | SQLite database file path (or `:memory:`) |
-| `POLL_TICK_MS` | `5000` | Scheduler tick interval in milliseconds |
-| `MAX_CONCURRENT_CHECKS` | `5` | Max parallel HTTP probes per tick |
-| `BLOCK_PRIVATE_IPS` | `false` | Set `true` to block localhost/private/metadata IP targets |
-| `CORS_ORIGIN` | `*` | Allowed CORS origin for frontend requests |
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `PORT` | `4000` | API port |
+| `DB_PATH` | `./data/devpulse.db` | SQLite database file path |
+| `POLL_TICK_MS` | `5000` | Scheduler loop interval in ms |
+| `MAX_CONCURRENT_CHECKS` | `5` | Max concurrent endpoint checks |
+| `BLOCK_PRIVATE_IPS` | `false` | Set `true` to block localhost/private IP targets |
+| `CORS_ORIGIN` | `*` | Allowed CORS origin |
 | `DISABLE_WORKER` | `false` | Set `true` to disable background polling |

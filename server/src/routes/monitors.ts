@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { MonitorRepository } from '../db/repository.js';
+import { seedDemoData } from '../db/seed.js';
 import type { AlertDispatcher } from '../services/alerts.js';
 import type { PulseEventBus } from '../services/events.js';
 import { computeDashboardSummary, computeMonitorMetrics } from '../services/metrics.js';
@@ -43,6 +44,16 @@ export function createMonitorsRouter(deps: {
     }
     const openIncidents = repo.listIncidents({ status: 'OPEN', limit: 500 }).length;
     res.json(computeDashboardSummary(monitors, metricsMap, openIncidents));
+  });
+
+  router.post('/demo/seed', (_req, res) => {
+    const seeded = seedDemoData(repo);
+    if (seeded > 0) {
+      for (const monitor of repo.listMonitors()) {
+        events.emit({ type: 'monitor.created', payload: { monitor } });
+      }
+    }
+    res.status(seeded > 0 ? 201 : 200).json({ seeded });
   });
 
   router.get('/monitors', (_req, res) => {

@@ -265,3 +265,33 @@ test('DevPulse SSE stream emits real-time monitor and check events', async () =>
     await closeServer(apiServer);
   }
 });
+
+test('POST /api/demo/seed populates sample monitors only when empty', async () => {
+  const ctx = createDevPulseApp({
+    dbPath: ':memory:',
+    disableWorker: true,
+    blockPrivateIps: false,
+  });
+  const apiServer = http.createServer(ctx.app);
+  const apiPort = await listenServer(apiServer);
+  const baseUrl = `http://127.0.0.1:${apiPort}`;
+
+  try {
+    const firstSeed = await fetch(`${baseUrl}/api/demo/seed`, { method: 'POST' });
+    assert.equal(firstSeed.status, 201);
+    const firstBody = (await firstSeed.json()) as { seeded: number };
+    assert.equal(firstBody.seeded, 3);
+
+    const secondSeed = await fetch(`${baseUrl}/api/demo/seed`, { method: 'POST' });
+    assert.equal(secondSeed.status, 200);
+    const secondBody = (await secondSeed.json()) as { seeded: number };
+    assert.equal(secondBody.seeded, 0);
+
+    const monitorsRes = await fetch(`${baseUrl}/api/monitors`);
+    const { monitors } = (await monitorsRes.json()) as { monitors: unknown[] };
+    assert.equal(monitors.length, 3);
+  } finally {
+    ctx.close();
+    await closeServer(apiServer);
+  }
+});

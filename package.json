@@ -1,0 +1,15 @@
+{
+  "name": "devpulse",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API Uptime, p95 Latency & Webhook Alert Monitor",
+  "scripts": {
+    "dev": "npm --prefix server run dev",
+    "dev:server": "npm --prefix server run dev",
+    "build": "npm --prefix server run build",
+    "build:server": "npm --prefix server run build",
+    "typecheck": "npm --prefix server run typecheck",
+    "test": "npm --prefix server test",
+    "seed": "npm --prefix server run seed"
+  }
+}
